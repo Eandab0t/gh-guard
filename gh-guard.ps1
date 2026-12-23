@@ -116,17 +116,15 @@ if ($MyInvocation.InvocationName -ne ".") {
         exit 1
     }
 
-    $enc      = [Text.UTF8Encoding]::new($false)
-    $fRuleset = Join-Path ([IO.Path]::GetTempPath()) "gh-guard-ruleset.json"
-    $fSecret  = Join-Path ([IO.Path]::GetTempPath()) "gh-guard-secret.json"
-    [IO.File]::WriteAllText($fRuleset, $branchJson, $enc)
-    [IO.File]::WriteAllText($fSecret,  $secretJson,  $enc)
-
     if ($All) {
-        $targets = @(gh api "user/repos?per_page=100&sort=full_name" 2>$null |
-            ConvertFrom-Json |
-            Where-Object { $_.owner.login -eq (gh api user --jq .login) } |
-            ForEach-Object { $_.full_name })
+        $me = gh api user --jq .login 2>$null
+        if (-not $me) {
+            Fail "could not read the logged-in GitHub user - run: gh auth login"
+            exit 1
+        }
+        # --paginate walks past the first 100 repos; one user lookup, not one per repo.
+        $targets = @(gh api "user/repos?per_page=100&sort=full_name" --paginate `
+            --jq ".[] | select(.owner.login == `"$me`") | .full_name" 2>$null)
     }
     elseif ($Repo) {
         $targets = @($Repo)
@@ -136,9 +134,20 @@ if ($MyInvocation.InvocationName -ne ".") {
         exit 1
     }
 
-    foreach ($t in $targets) { Protect-Repo $t }
-
-    Remove-Item $fRuleset, $fSecret -ErrorAction SilentlyContinue
+    # Unique temp names: a fixed name in the shared temp folder can be clobbered
+    # or pre-created by another user, and two runs at once would overwrite each other.
+    $enc      = [Text.UTF8Encoding]::new($false)
+    $tag      = [Guid]::NewGuid().ToString("N")
+    $fRuleset = Join-Path ([IO.Path]::GetTempPath()) "gh-guard-ruleset-$tag.json"
+    $fSecret  = Join-Path ([IO.Path]::GetTempPath()) "gh-guard-secret-$tag.json"
+    try {
+        [IO.File]::WriteAllText($fRuleset, $branchJson, $enc)
+        [IO.File]::WriteAllText($fSecret,  $secretJson,  $enc)
+        foreach ($t in $targets) { Protect-Repo $t }
+    }
+    finally {
+        Remove-Item $fRuleset, $fSecret -ErrorAction SilentlyContinue
+    }
     if (-not $script:Quiet) {
         [Console]::Out.WriteLine("")
         [Console]::Out.WriteLine("Done.")
