@@ -47,6 +47,16 @@ assert_eq    "missing gh exits 1"     "1" "$code"
 assert_match "missing gh prints [x]"  "$out" '\[x\] gh CLI not found'
 assert_no_match "missing gh leaks no paths" "$out" "$here"
 
+# --- --all when gh cannot read the logged-in user -----------------------------------
+stub=$(mktemp -d)
+printf '#!/usr/bin/env bash\nexit 1\n' >"$stub/gh"
+chmod +x "$stub/gh"
+out=$(PATH="$stub:$PATH" bash "$here/../gh-guard.sh" --all 2>&1); code=$?
+assert_eq    "--all with failing gh exits 1"    "1" "$code"
+assert_match "--all with failing gh says why"   "$out" '\[x\] could not read the logged-in GitHub user'
+assert_no_match "--all prints no Done on failure" "$out" '^Done\.$'
+rm -rf "$stub"
+
 printf '\n'
 if [ "$f" -gt 0 ]; then printf '%s test(s) failed\n' "$f"; exit 1; fi
 printf 'all %s tests passed\n' "$p"

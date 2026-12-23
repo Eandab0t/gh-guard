@@ -126,9 +126,16 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     command -v gh >/dev/null 2>&1 || { fail "gh CLI not found - https://cli.github.com"; exit 1; }
 
     if [ "$ALL" -eq 1 ]; then
-        me=$(gh api user --jq .login)
+        me=$(gh api user --jq .login 2>/dev/null)
+        if [ -z "$me" ]; then
+            fail "could not read the logged-in GitHub user - run: gh auth login"
+            exit 1
+        fi
         repos=$(gh api "user/repos?per_page=100" --paginate \
-                --jq ".[] | select(.owner.login==\"$me\") | .full_name")
+                --jq ".[] | select(.owner.login==\"$me\") | .full_name") || {
+            fail "could not list repositories for $me"
+            exit 1
+        }
         for r in $repos; do guard "$r"; done
     elif [ -n "$REPO" ]; then
         guard "$REPO"
